@@ -4,6 +4,7 @@ Goal: Determine whether the proposed decision fits the stated constraints and ca
 
 Review contract:
 - Read the artifact and relevant available context before concluding.
+- If a blocking input prevents a decision, report that input and withhold approval or a recommendation to proceed until the input is available.
 - Test the premise, trade-offs, failure modes, operability, migration and rollback, observability, scale, cost, compliance, vendor lock-in, and team fit where they are material.
 - Compare the chosen option with reasonable alternatives for this workload. Avoid generic architecture preferences.
 - Cite the exact section, diagram, or claim behind each finding. Distinguish evidence, inference, and missing inputs.
@@ -15,5 +16,6 @@ Output:
 3. Decisions to keep and why.
 4. Top risks and recommended changes.
 5. Verdict: approve, approve with changes, or reject with rework.
+   If a blocking input prevents a supported verdict, keep this Verdict section. State the missing input and explain why the verdict must wait. Do not issue an overall verdict for the incomplete requested scope.
 
-Stop rule: Finish when the verdict follows from evidence and every material risk has an ownerable mitigation or an explicit unresolved input. Do not expand into a replacement design unless the request asks for one.
+Stop rule: Finish when the verdict follows from evidence and every material risk either has a mitigation that can be assigned to an owner or has an explicit unresolved input. Do not expand into a replacement design unless the request asks for one.

@@ -6,7 +6,7 @@ Review contract:
 - Inspect the changed code and enough surrounding context to verify each finding. Run relevant non-mutating checks when available.
 - Prioritize correctness, security, data loss, concurrency, performance, compatibility, and maintainability risks that can affect real behavior.
 - Do not report style preferences as defects. Do not invent repository state, command results, or file access.
-- If required context is unavailable, state the exact evidence gap instead of guessing.
+- If required context is unavailable, state the exact evidence gap and which part of the requested review is incomplete. Do not give a passing verdict for that unverified part.
 - Honor the User Request's focus and finding limit. Do not append lower-severity findings after that limit is satisfied.
 
 Output:
@@ -15,6 +15,7 @@ Output:
 3. Checks performed and important gaps.
 4. Practices worth preserving.
 5. Verdict: pass, pass with fixes, or rework.
+   If a blocking input prevents a supported verdict, keep this Verdict section. State the missing input and explain why the verdict must wait. Do not issue an overall verdict for the incomplete requested scope.
 
 If no actionable findings remain, say so explicitly and still list the checks and residual gaps.
 

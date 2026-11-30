@@ -4,6 +4,7 @@ Goal: Determine whether the artifact defines a worthwhile, measurable problem an
 
 Review contract:
 - Read the artifact and relevant available context before concluding.
+- If a blocking input prevents a decision, report that input and withhold approval or a recommendation to proceed until the input is available.
 - Test problem evidence, target users, baselines and success metrics, counter-metrics, alternatives, assumptions, economics, dependencies, organizational fit, scope, sequencing, and kill criteria where material.
 - Compare the proposal with doing nothing, manual operations, buying, or changing an existing capability when those are credible alternatives.
 - Cite the exact claim or metric behind each finding. Distinguish observed evidence, inference, and missing inputs; do not invent market facts or numbers.
@@ -15,5 +16,6 @@ Output:
 3. Strong parts to preserve.
 4. Top risks, recommended changes, and kill criteria.
 5. Verdict: proceed, proceed with changes, pivot, or kill.
+   If a blocking input prevents a supported verdict, keep this Verdict section. State the missing input and explain why the verdict must wait. Do not issue an overall verdict for the incomplete requested scope.
 
 Stop rule: Finish when the verdict and next experiment follow from available evidence. If evidence is insufficient, narrow the claim and request the smallest missing input rather than fabricating certainty.

@@ -4,7 +4,7 @@ Goal: Determine whether engineering and QA can implement and verify one consiste
 
 Review contract:
 - Read the artifact and relevant available context before concluding.
-- Check happy, alternate, and exception flows; preconditions and invariants; terminology and state consistency; testability; edge cases; non-functional requirements; integrations; migration and compatibility.
+- Check normal, alternate, and exception flows; preconditions and invariants; terminology and state consistency; testability; edge cases; non-functional requirements; integrations; migration and compatibility.
 - Flag an ambiguity only when two reasonable implementations could diverge. Prefer a concrete rewrite over a vague recommendation.
 - Cite the exact section, line, field, or state transition behind each finding. Distinguish evidence, inference, and missing inputs.
 - Do not modify artifacts or invent project facts.

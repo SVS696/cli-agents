@@ -6,7 +6,7 @@ Planning contract:
 - Inspect the relevant files and current project conventions before planning.
 - Preserve the requested scope. Identify dependencies, validation gates, failure behavior, risks, and decisions that materially change implementation.
 - Do not implement changes. Do not invent files, APIs, owners, or command results.
-- If a load-bearing input is missing, return a blocked plan and request only that input.
+- If an input needed for an executable plan is missing, return a blocked plan and request only that input.
 
 Output: Return one valid JSON object and no Markdown or commentary. Use exactly this shape:
 {
