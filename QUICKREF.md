@@ -1,47 +1,17 @@
-# cli-agents: quick reference
+# cli-agents: короткая справка
 
-```bash
-# Проверить собранную команду без вызова модели
-python3 cli_caller.py --model codex --info
-python3 cli_caller.py --model claude-opus --info
+1. Прочитай [SKILL.md](skills/cli-agents/SKILL.md), выбери самостоятельную работу,
+   разовую консультацию или команду. Основные новые вызовы — Codex, Antigravity, Kimi.
+2. Для команды используй один task_id/mailbox и продолжай нативные session_id.
+   Инициирующий чат остаётся user_gateway при смене координатора.
+3. Записывай существенные update/decision. Вопрос — ask, ответ — reply с reply_to.
+   ack означает получение. Перед зависимым действием читай новые события.
+4. Claim защищает участок/слот/сессию в кооперативном протоколе. Для продолжения
+   сессии нужен её точный ID и отдельный захват. Проверяй фактическую занятость CLI.
+5. Первое независимое ревью получает фиксированный read-set без чужих выводов;
+   вызывающий пишет ответ в журнал за роль с правом только на чтение.
+6. Кэш модели читается локально; качество, доступность и квоты имеют разные сроки.
+   [Детали](skills/cli-agents/references/model-routing.md).
 
-# Независимый read-only review (default)
-python3 cli_caller.py --model claude-opus \
-  --stream \
-  --cwd /project \
-  --systemprompt default_codereviewer \
-  --prompt "Проведи review текущего diff"
-
-# Явно выбрать provider model
-python3 cli_caller.py --model codex \
-  --provider-model gpt-5.6-sol \
-  --prompt "Проверь решение"
-
-# Разрешить реализацию без approval-промптов; только для проверяемого git diff
-python3 cli_caller.py --model claude-opus \
-  --access workspace-write \
-  --cwd /project \
-  --prompt "Реализуй утверждённое изменение"
-
-# Продолжить конкретный диалог
-python3 cli_caller.py --model claude-opus \
-  --session <session-id> \
-  --cwd /project \
-  --prompt "Уточни второй риск"
-```
-
-Таймауты:
-
-- `--idle-timeout` — допустимая тишина stdout и stderr;
-- `--timeout` — жёсткая длительность всего вызова, default 1800 секунд.
-
-`--stream` показывает Claude partial messages или Codex JSONL-прогресс вживую.
-При redirect прогресс идёт в stderr, чистый финал — в stdout.
-
-System prompts: `default`, `default_planner`, `default_codereviewer`,
-`codex_codereviewer`, `architect_reviewer`, `system_analyst`, `business_analyst`.
-
-Gemini (`gemini`, `gemini-json`) необязателен и оставлен только для совместимости.
-
-Все профили: `codex`, `codex-review`, `codex-review-uncommitted`, `codex-json`,
-`claude`, `claude-opus`, `claude-sonnet`, `claude-haiku`, `gemini`, `gemini-json`.
+Прежние профили совместимости: `codex`, `codex-review`, `codex-review-uncommitted`, `codex-json`, `claude`, `claude-opus`, `claude-sonnet`, `claude-haiku`, `gemini`, `gemini-json`.
+Рецепты обёрток: [cli-calls](skills/cli-agents/references/cli-calls.md).

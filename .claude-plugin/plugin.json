@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "cli-agents",
-  "version": "3.0.2",
-  "description": "Внешние Claude и Codex CLI для независимого review, дискуссий и multi-model council. Read-only по умолчанию; Gemini опционален.",
+  "version": "4.0.0",
+  "description": "Координация Codex, Antigravity и Kimi через штатные CLI и один mailbox на задачу; журнал действий, консультации, кроссревью, продолжение сессий и общий кэш роутера. OpenCode — резерв.",
   "author": {
     "name": "SVS696",
     "url": "https://github.com/SVS696"
@@ -10,5 +10,14 @@
   "homepage": "https://github.com/SVS696/cli-agents",
   "repository": "https://github.com/SVS696/cli-agents",
   "license": "MIT",
-  "keywords": ["cli", "gemini", "codex", "claude", "code-review", "multi-agent", "council"]
+  "keywords": [
+    "cli",
+    "codex",
+    "antigravity",
+    "kimi",
+    "mailbox",
+    "multi-agent",
+    "cross-review",
+    "skills"
+  ]
 }

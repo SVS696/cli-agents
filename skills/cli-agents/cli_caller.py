@@ -146,6 +146,7 @@ def _apply_access(cmd, family, access):
                     "--permission-mode",
                     "plan",
                     "--safe-mode",
+                    "--tools=Read,Grep,Glob",
                     "--disallowedTools=Edit,Write,NotebookEdit",
                 ]
             )

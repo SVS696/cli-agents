@@ -1,158 +1,144 @@
-# cli-agents
+# cli-agents 4.0
 
-`cli-agents` вызывает внешние Claude и Codex через их штатные CLI. Основные
-сценарии: независимый review, продолжительная дискуссия и multi-model
-panel/debate. Gemini CLI остаётся необязательным совместимым провайдером.
+Скилл для совместной работы разных агентских харнесов через штатные CLI.
+Одна рабочая задача имеет один JSONL mailbox: участники регистрируют нативные
+сессии, записывают существенные действия и решения, обращаются друг к другу
+и корректируют зависимую работу. Отдельный сервер или MCP-слой не нужен.
 
-Обёртка использует binary из текущего `$PATH`, provider default и стабильные
-Claude aliases. Версии моделей и размеры контекста намеренно не зашиты в код:
-они меняются независимо от плагина.
+Основные харнесы по умолчанию: **Codex, Antigravity (`agy`) и Kimi**.
+**OpenCode** — резервный маршрут и место для отдельно проверенных бесплатных моделей.
+Gemini CLI и нативный Claude Code доступны как совместимые явно выбранные маршруты.
+Пул моделей проверяется внутри каждого клиента; харнес не закрепляет главную модель.
+
+## Что входит
+
+1. Явная классификация сложности по последствиям, TypeSafe при семантическом выборе и достаточный состав участников.
+2. Общий журнал действий, адресные ask/reply, группы, подтверждения получения и версия плана.
+3. Устойчивый task_id и реестр нативных session_id; захваты участков, слотов и сессий.
+4. Независимое ревью по сложности и цене ошибки с фиксированным первым read-set.
+5. Общий локальный кэш оценок, отзывов, каталога и фактических наблюдений.
+6. Общение с пользователем через инициирующий чат, даже при другом координаторе.
+
+Информационный журнал не требует постоянной переписки. Участники читают обновления
+между содержательными шагами, перед изменением общего контракта и перед сдачей.
+Новая запись не прерывает занятый CLI автоматически. Адресный сигнал использует
+поддерживаемый механизм клиента, а остановленная сессия продолжается по точному ID.
 
 ## Установка
 
-Через личный marketplace:
-
-```text
-/plugin marketplace add SVS696/svs-skills
-/plugin install cli-agents@svs
-```
-
-Provider CLI устанавливаются и авторизуются отдельно. Для основной работы нужны
-`claude` и/или `codex`; `gemini` не обязателен.
+Нужны Python 3.9+ и macOS/Linux для файловых помощников с `flock`.
+Сами provider CLI устанавливаются и авторизуются отдельно.
 
 ```bash
-command -v claude codex gemini
-claude --version
-codex --version
+git clone https://github.com/SVS696/cli-agents.git /absolute/path/cli-agents
+SKILL_SOURCE="/absolute/path/cli-agents/skills/cli-agents"
+SKILL_LINK="$HOME/.agents/skills/cli-agents"
+if [ -e "$SKILL_LINK" ] || [ -L "$SKILL_LINK" ]; then
+  printf '%s\n' "Установка уже существует: $SKILL_LINK. Сначала проверь её."
+else
+  mkdir -p "$HOME/.agents/skills"
+  ln -s "$SKILL_SOURCE" "$SKILL_LINK"
+fi
 ```
+
+Блок проверяет существующий файл, каталог и ссылку, включая оборванную,
+и сохраняет их. Для обновления сначала проверь, куда указывает текущая ссылка.
+Codex и Kimi обнаруживают общий каталог `~/.agents/skills`.
+Для Antigravity выбери одну точку обнаружения своей версии:
+`~/.gemini/skills` либо `~/.gemini/config/skills`. Пример для первой:
+
+```bash
+AGY_SKILLS_DIR="$HOME/.gemini/skills"
+AGY_SKILL_LINK="$AGY_SKILLS_DIR/cli-agents"
+if [ -e "$AGY_SKILL_LINK" ] || [ -L "$AGY_SKILL_LINK" ]; then
+  printf '%s\n' "Ссылка уже существует: $AGY_SKILL_LINK. Сначала проверь её."
+elif [ ! -f "$HOME/.agents/skills/cli-agents/SKILL.md" ]; then
+  printf '%s\n' "Общий скилл не найден. Сначала выполни первый блок установки."
+else
+  mkdir -p "$AGY_SKILLS_DIR"
+  ln -s "$HOME/.agents/skills/cli-agents" "$AGY_SKILL_LINK"
+fi
+```
+
+Проверь каталог текущей версии CLI. Для других харнесов используй их штатное
+обнаружение, сохраняя один общий физический скилл.
+
+Чтобы сделать скилл базовым, добавь в существующие общие инструкции клиента
+условие: «При содержательной задаче или необходимой консультации прочитай
+`~/.agents/skills/cli-agents/SKILL.md` и выбери достаточный режим работы».
+Стандартные входы: Codex `~/.codex/AGENTS.md`, Kimi `~/.agents/AGENTS.md`,
+Antigravity `~/.gemini/config/AGENTS.md`. Сохрани остальные правила пользователя.
 
 ## Быстрый старт
 
 ```bash
-cd "${CLAUDE_PLUGIN_ROOT}/skills/cli-agents"
+SKILL_DIR="$HOME/.agents/skills/cli-agents"
+MAILBOX="/absolute/project/work/task.mailbox.jsonl"
 
-python3 cli_caller.py --model claude-opus \
-  --stream \
-  --cwd /path/to/project \
-  --systemprompt architect_reviewer \
-  --prompt "Проведи независимый read-only review ADR"
+python3 "$SKILL_DIR/scripts/mailbox.py" --file "$MAILBOX" init   --task-id TASK-123 --goal "Подготовить и проверить изменение" --cwd /absolute/project
+python3 "$SKILL_DIR/scripts/mailbox.py" --file "$MAILBOX" join   --agent initiator --harness codex --session-id NATIVE_SESSION_ID
+python3 "$SKILL_DIR/scripts/mailbox.py" --file "$MAILBOX" status
 ```
 
-В Codex каталог обычно доступен как `$HOME/.agents/skills/cli-agents`.
+Передай участникам `task_id`, абсолютный путь mailbox и `SKILL.md`, владение
+файлами, зависимости, ограничения и результат. В первом плане укажи `user_gateway`
+с агентом, харнесом и сессией инициирующего чата. Родной ID сессии бери из
+метаданных клиента; task_id не является session_id.
 
-По умолчанию вызовы read-only. Для явно порученной реализации добавь
-`--access workspace-write`. Режим `inherit` полностью доверяет локальному
-provider config.
+Полный [протокол mailbox](skills/cli-agents/references/mailbox.md),
+[формы CLI-вызовов](skills/cli-agents/references/providers.md),
+[роутер и кэш](skills/cli-agents/references/model-routing.md).
+[Короткие примеры](examples.md) и [справка](QUICKREF.md).
 
-## Профили
+## Пользовательский канал и язык
 
-- `codex`, `codex-review`, `codex-review-uncommitted`, `codex-json`;
-- `claude`, `claude-opus`, `claude-sonnet`, `claude-haiku`;
-- `gemini`, `gemini-json` — только необязательная совместимость.
+Любой участник может консультироваться с другим в рамках задачи. Внутренний
+язык, формат и канал выбирает команда; предпочтителен простой технический язык
+с точными ID, ссылками и результатами. Существенные решения попадают в mailbox.
 
-Конкретный model ID передаётся отдельно:
+Вопрос пользователю участник отправляет инициатору через ask. Инициатор задаёт
+его в исходном чате и возвращает связанный reply с ответом пользователя.
+Выбор другого координатора исполнения сохраняет этот канал. Реплика агента
+не является разрешением пользователя.
 
-```bash
-python3 cli_caller.py --model codex \
-  --provider-model gpt-5.6-sol \
-  --prompt "Проверь решение"
-```
+## Кэш роутера
 
-Полный контракт, timeout semantics, правила сессий и council описаны в
-[`skills/cli-agents/SKILL.md`](skills/cli-agents/SKILL.md).
+Общий файл: `~/.cache/cli-agents/model-routing.json`. `routing_cache.py get`
+работает локально и не обращается в сеть. При достаточных свежих данных
+повторный поиск не нужен. При miss обновляется только недостающий предмет.
 
-## Council
+Сроки по умолчанию: опыт/оценки/отзывы — 7 суток, каталог — 24 часа,
+доступность — максимум 5 минут, квота — максимум 60 секунд от измерения.
+Качество привязано к виду работы. Один удачный запуск не становится рейтингом
+для всех задач; неизвестная квота не превращается в процент.
 
-Panel собирает независимые ответы параллельно и синтезирует вывод:
+## Workflow и TRACE
 
-```bash
-python3 agent_council.py --mode panel \
-  --agents codex,claude-opus \
-  --synthesize-with claude-opus \
-  --topic "Range или hash partitioning?" \
-  --cwd /path/to/project \
-  --output /tmp/partition-panel.md
-```
+Workflow владеет ролями, согласованиями, каноническими артефактами и готовностью.
+`cli-agents` обслуживает запуск, сессии, журнал и распределение работы.
+Для TRACE используется его адаптер `rules/cli-agents.md`, если он установлен.
+Состав моделей выбирается роутером, а обязательные проверки workflow сохраняются.
+Смена харнеса не сбрасывает общий лимит раундов и не даёт права повторять внешнюю запись.
 
-Debate передаёт каждому участнику полный транскрипт предыдущих ходов:
+## Переход с 3.x
 
-```bash
-python3 agent_council.py --mode debate \
-  --agents codex,claude-opus \
-  --rounds 4 \
-  --topic "SQS или Kafka?" \
-  --cwd /path/to/project \
-  --output /tmp/queue-debate.md
-```
+4.0 меняет основной сценарий: вместо центра из обёрток и panel/debate —
+общий протокол работы разных харнесов и журнал действий. Нативные вызовы
+основных клиентов предпочтительны. Имеющиеся рабочие сессии продолжай по ID.
 
-## Что изменилось в 3.0.2
+Прежние `cli_caller.py`, `agent_council.py` и профили сохранены для совместимости:
+`codex`, `codex-review`, `codex-review-uncommitted`, `codex-json`, `claude`, `claude-opus`, `claude-sonnet`, `claude-haiku`, `gemini`, `gemini-json`. Их наличие не включает эти маршруты в автоматический выбор.
+[Контракт прежних обёрток](skills/cli-agents/references/cli-calls.md).
 
-- Claude получает роль и execution boundary через настоящий
-  `--append-system-prompt`; пользовательский запрос остаётся отдельным user message;
-- потоковый parser устойчив к пустым, скалярным и частично повреждённым JSONL-events;
-- live-вывод больше не склеивает текст вокруг tool calls и не дублирует финал в
-  интерактивном терминале;
-- read-only review проверен живыми Claude Haiku/Sonnet без plan-file, рекурсии и
-  вызова `ExitPlanMode`.
-
-## Что изменилось в 3.0.1
-
-- системные промпты переписаны по текущему OpenAI Prompting Cookbook/GPT-5.6
-  guidance: outcome-first, evidence и access boundaries, явный output contract и
-  stop rule;
-- удалены ложные утверждения про `Zen MCP server`, `full repository access` и
-  устаревший `/review`;
-- фактические `--access` и `--cwd` теперь входят в execution context каждого
-  непустого вызова;
-- read-only Claude запускается в `--safe-mode` с явно запрещёнными write-tools,
-  чтобы hooks/plugins и plan-notes не нарушали изоляцию review;
-- добавлен `--stream`: Claude partial text и Codex JSONL-прогресс показываются
-  вживую, без сырого event dump; при redirect чистый финал остаётся в stdout, а
-  прогресс уходит в stderr;
-- council не заставляет модель выбирать при недостатке evidence и не принимает
-  большинство голосов за доказательство.
-
-## Что изменилось в 3.0.0
-
-- удалены устаревающие aliases конкретных Gemini/Codex model ID;
-- `codex` использует текущий CLI/config default;
-- Claude-профили используют aliases `opus`, `sonnet`, `haiku`;
-- добавлен `--provider-model` для явного provider model ID;
-- read-only стал default для всех внешних вызовов;
-- Gemini больше не запускается с `--yolo`; deprecated `-p` заменён позиционным prompt;
-- неизвестный system prompt теперь даёт ошибку вместо тихого fallback;
-- исправлен Codex resume, который раньше получал неподдерживаемые flags;
-- council больше не использует неоднозначный provider-global `--session last`;
-- `--idle-timeout` и hard `--timeout` разведены в документации и CLI council;
-- timeout завершает process group целиком;
-- удалён заброшенный Ollama/n8n server layer с древними моделями и абсолютными путями.
-
-Изменение намеренно несовместимо со старыми именами вроде `gemini-3-pro` и
-`codex-gpt-5.5`. Используй базовый профиль и `--provider-model`.
-
-## Разработка
+## Проверка
 
 ```bash
 python3 -m unittest discover -s tests -v
-python3 -m compileall -q skills/cli-agents
-python3 skills/cli-agents/cli_caller.py --model codex --info
-python3 skills/cli-agents/cli_caller.py --model claude-opus --info
+python3 -m unittest discover -s skills/cli-agents/tests -v
 ```
 
-Структура:
+Тесты не требуют платных модельных вызовов. Для ручного прогона используй
+синтетическую задачу, отдельный mailbox, фактические метаданные процесса
+и проверку результата. Различай проверку протокола и оценку качества модели.
 
-```text
-skills/cli-agents/
-├── SKILL.md
-├── cli_caller.py
-├── agent_council.py
-└── systemprompts/
-tests/
-├── test_agent_council.py
-├── test_cli_caller.py
-└── test_contract.py
-```
-
-## Лицензия
-
-MIT
+Лицензия: [MIT](LICENSE).
