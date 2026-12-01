@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "cli-agents",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "description": "Координация Codex, Antigravity и Kimi через штатные CLI и один mailbox на задачу; журнал действий, консультации, кроссревью, продолжение сессий и общий кэш роутера. OpenCode — резерв.",
   "author": {
     "name": "SVS696",
