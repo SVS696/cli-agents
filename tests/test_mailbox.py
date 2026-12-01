@@ -1,15 +1,19 @@
 import concurrent.futures
 import json
+import os
+import runpy
 import selectors
 import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/cli-agents/scripts/mailbox.py"
+FORMAT_EVENT = runpy.run_path(str(SCRIPT))["format_event"]
 
 
 class MailboxTests(unittest.TestCase):
@@ -90,26 +94,113 @@ class MailboxTests(unittest.TestCase):
             "--cwd", str(self.root),
         )
         command = shlex.split(result["follow_command"])
-        self.assertEqual(command[-1], str(self.mailbox.resolve()))
+        self.assertEqual(command[command.index("--file") + 1], str(self.mailbox.resolve()))
+        self.assertEqual(command[-1], "follow")
+        self.run_cli("join", "--agent", "observer", "--harness", "test")
+        self.run_cli("join", "--agent", "reader", "--harness", "test")
+        self.body.write_text("Initial viewer message")
+        send = ("send", "--agent", "observer", "--to", "reader", "--kind", "ask", "--body-file", str(self.body))
+        self.run_cli(*send)
         with subprocess.Popen(
             ["/bin/sh", "-c", "exec " + result["follow_command"]],
             cwd=self.root,
             stdout=subprocess.PIPE,
-            text=True,
         ) as process:
             try:
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
-                    self.assertTrue(selector.select(timeout=5), "initial event missing")
-                    self.assertEqual(json.loads(process.stdout.readline())["event"], "task")
-                    self.run_cli("join", "--agent", "observer", "--harness", "test")
-                    self.assertTrue(selector.select(timeout=5), "new event missing")
-                    event = json.loads(process.stdout.readline())
-                    self.assertEqual((event["event"], event["agent"]), ("join", "observer"))
+                    def read_until(phrase):
+                        output = b""
+                        deadline = time.monotonic() + 5
+                        while phrase.encode() not in output and time.monotonic() < deadline:
+                            if selector.select(timeout=max(0, deadline - time.monotonic())):
+                                chunk = os.read(process.stdout.fileno(), 65536)
+                                if not chunk:
+                                    break
+                                output += chunk
+                        self.assertIn(phrase, output.decode())
+                        return output.decode()
+
+                    first = read_until("Initial viewer message")
+                    self.assertIn("observer → reader", first)
+                    self.assertNotIn("[join]", first)
+                    self.body.write_text("New viewer message")
+                    self.run_cli(*send)
+                    read_until("New viewer message")
+                    partial = json.dumps({"event": "message", "agent": "observer", "to": ["reader"], "kind": "update", "id": "partial-test", "thread": "stream", "body": "Привет из новой записи"}, ensure_ascii=False).encode() + b"\n"
+                    split = partial.index("П".encode()) + 1
+                    with self.mailbox.open("ab") as stream:
+                        stream.write(partial[:split])
+                        stream.flush()
+                        time.sleep(0.3)
+                        stream.write(partial[split:])
+                    read_until("Привет из новой записи")
             finally:
                 process.terminate()
                 process.wait(timeout=5)
         self.assertFalse((self.root / "forbidden").exists())
+        self.assertEqual(len(self.mailbox.read_text().splitlines()), 6)
+
+    def test_follow_can_include_registration_events(self):
+        command = [sys.executable, str(SCRIPT), "--file", str(self.mailbox), "follow", "--all-events"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+            try:
+                output = b""
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    deadline = time.monotonic() + 5
+                    while b"[join]" not in output and time.monotonic() < deadline:
+                        if selector.select(timeout=max(0, deadline - time.monotonic())):
+                            chunk = os.read(process.stdout.fileno(), 65536)
+                            if not chunk:
+                                break
+                            output += chunk
+                self.assertIn("[join]", output.decode())
+                self.assertIn("codex", output.decode())
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+
+    def test_readable_messages_preserve_addresses_and_multiline_text(self):
+        output = FORMAT_EVENT({"event": "message", "agent": "codex", "to": ["kimi"], "kind": "reply", "thread": "api", "reply_to": "12345678-abc", "body": "Первая строка\nВторая строка"})
+        for expected in ("codex → kimi", "[reply]", "api", "↩ 12345678", "Первая строка", "Вторая строка"):
+            self.assertIn(expected, output)
+
+    def test_readable_preview_has_full_mode_and_escapes_terminal_controls(self):
+        event = {"event": "message", "agent": "codex", "body": "x" * 2100 + "END\x1b[2J"}
+        preview = FORMAT_EVENT(event)
+        full = FORMAT_EVENT(event, full=True)
+        self.assertIn("--full", preview)
+        self.assertNotIn("END", preview)
+        self.assertIn("END", full)
+        self.assertNotIn("\x1b", full)
+        self.assertIn("\\x1b", full)
+
+    def test_follow_rejects_invalid_mailbox_before_display(self):
+        self.mailbox.write_text("{broken\n")
+        self.run_cli("follow", ok=False)
+
+    def test_follow_reports_invalid_actor_with_line_number(self):
+        with self.mailbox.open("a") as stream:
+            stream.write(json.dumps({"event": "join", "agent": []}) + "\n")
+        error = self.run_cli("follow", ok=False)["error"]
+        self.assertIn("line 4", error)
+        self.assertIn("agent", error)
+
+    def test_follow_reports_new_event_without_type_instead_of_skipping_it(self):
+        command = [sys.executable, str(SCRIPT), "--file", str(self.mailbox), "follow"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+            try:
+                self.assertIn("Переписка:", process.stdout.readline())
+                with self.mailbox.open("a") as stream:
+                    stream.write(json.dumps({"agent": "codex", "body": "missing type"}) + "\n")
+                _, error = process.communicate(timeout=5)
+                self.assertEqual(process.returncode, 2)
+                self.assertIn("line 4", json.loads(error)["error"])
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=5)
 
     def test_reuses_native_session_and_rejects_silent_rebinding(self):
         joined = self.run_cli(

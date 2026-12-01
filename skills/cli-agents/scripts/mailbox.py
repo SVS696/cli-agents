@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -387,6 +388,110 @@ def operate(args, events):
     return event, event
 
 
+def visible_text(value):
+    return re.sub(
+        r"[\x00-\x08\x0b-\x1f\x7f-\x9f]",
+        lambda match: match[0].encode("unicode_escape").decode("ascii"),
+        str(value),
+    )
+
+
+def format_event(event, full=False):
+    if not isinstance(event, dict):
+        raise ValueError("mailbox events must be JSON objects")
+    try:
+        stamp = datetime.fromisoformat(str(event.get("at", "")).replace("Z", "+00:00"))
+        stamp = stamp.astimezone().strftime("%H:%M:%S")
+    except ValueError:
+        stamp = "--:--:--"
+    category = event.get("event", "event")
+    actor = event.get("agent") or event.get("task_id") or "mailbox"
+    target = event.get("to", [])
+    if isinstance(target, list):
+        target = ", ".join(str(item) for item in target)
+    address = f"{actor} → {target}" if target else str(actor)
+    header = f"{stamp}  {address}  [{event.get('kind', category)}]"
+    if event.get("thread"):
+        header += f" · {event['thread']}"
+    if event.get("reply_to"):
+        header += f"  ↩ {str(event['reply_to'])[:8]}"
+    header = visible_text(header).replace("\n", "\\n").replace("\t", "\\t")
+    if category == "message":
+        body = event.get("body", "")
+    elif category == "task":
+        body = event.get("goal", "")
+    elif category == "join":
+        body = f"{event.get('harness', '?')} · session {event.get('session_id') or '?'}"
+    elif "resources" in event:
+        resources = event["resources"]
+        body = ", ".join(str(item) for item in resources) if isinstance(resources, list) else str(resources)
+    else:
+        body = json.dumps(event, ensure_ascii=False)
+    body = visible_text(body)
+    if not full and len(body) > 2000:
+        remaining = len(body) - 2000
+        body = body[:2000] + f"\n… ещё {remaining} символов; --full — полный текст"
+    return header + "\n" + "\n".join("  " + line for line in body.splitlines()) + "\n"
+
+
+def viewer_event(line, number):
+    try:
+        event = json.loads(line)
+        if not isinstance(event, dict) or event.get("event") not in (
+            "task", "join", "message", "ack", "claim", "release", "transfer", "retire"
+        ):
+            raise ValueError("missing or unknown event type")
+        if event["event"] != "task" and (
+            not isinstance(event.get("agent"), str) or not event["agent"]
+        ):
+            raise ValueError("agent must be a nonempty string")
+        return event
+    except (ValueError, TypeError) as error:
+        raise ValueError(f"invalid mailbox event at line {number}: {error}") from None
+
+
+def follow_mailbox(path, *, full=False, all_events=False):
+    def show(event):
+        if not isinstance(event, dict):
+            raise ValueError("mailbox events must be JSON objects")
+        if all_events or event.get("event") == "message":
+            print(format_event(event, full=full), flush=True)
+
+    with path.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH)
+        raw = stream.read()
+        if raw and not raw.endswith(b"\n"):
+            raise ValueError("incomplete mailbox tail; repair it before viewing")
+        events = [viewer_event(line, number) for number, line in enumerate(raw.split(b"\n"), 1) if line]
+        replay(events[:1])
+        number = raw.count(b"\n")
+        identity = os.fstat(stream.fileno())
+        fcntl.flock(stream, fcntl.LOCK_UN)
+        print(f"Переписка: {visible_text(path)}\nCtrl+C — остановить просмотр\n", flush=True)
+        try:
+            for event in events[-50:]:
+                show(event)
+            pending = b""
+            while True:
+                chunk = stream.read(65536)
+                if chunk:
+                    lines = (pending + chunk).split(b"\n")
+                    pending = lines.pop()
+                    for line in lines:
+                        number += 1
+                        if line:
+                            show(viewer_event(line, number))
+                else:
+                    current = path.stat()
+                    if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+                        raise ValueError("mailbox was replaced; restart follow for the current file")
+                    if current.st_size < stream.tell():
+                        raise ValueError("mailbox was truncated; repair it and restart follow")
+                    time.sleep(0.2)
+        except KeyboardInterrupt:
+            return 130
+
+
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument(
@@ -454,6 +559,9 @@ def parser():
     history.add_argument("--after", help="Return entries after this event ID")
     history.add_argument("--until", help="Include entries only through this event ID")
     history.add_argument("--thread")
+    follow = commands.add_parser("follow", help="Follow the conversation in readable text")
+    follow.add_argument("--full", action="store_true", help="Show complete message bodies")
+    follow.add_argument("--all-events", action="store_true", help="Include registration and resource events")
     return result
 
 
@@ -481,6 +589,8 @@ def main():
                 else None
             )
         path = args.file.expanduser().resolve()
+        if args.command == "follow":
+            return follow_mailbox(path, full=args.full, all_events=args.all_events)
         if args.command == "init":
             if (
                 not args.goal.strip()
@@ -525,7 +635,9 @@ def main():
             if args.command == "init" and event is not None:
                 output = {
                     **output,
-                    "follow_command": f"tail -n 50 -F {shlex.quote(str(path))}",
+                    "follow_command": shlex.join(
+                        [sys.executable, str(Path(__file__).resolve()), "--file", str(path), "follow"]
+                    ),
                 }
             print(json.dumps(output, ensure_ascii=False))
     except (ValueError, OSError, KeyError) as error:
