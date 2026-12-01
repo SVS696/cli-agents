@@ -12,6 +12,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -521,6 +522,11 @@ def main():
                 stream.write(json.dumps(event, ensure_ascii=False) + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
+            if args.command == "init" and event is not None:
+                output = {
+                    **output,
+                    "follow_command": f"tail -n 50 -F {shlex.quote(str(path))}",
+                }
             print(json.dumps(output, ensure_ascii=False))
     except (ValueError, OSError, KeyError) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)

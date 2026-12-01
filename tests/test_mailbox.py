@@ -1,5 +1,7 @@
 import concurrent.futures
 import json
+import selectors
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -70,6 +72,44 @@ class MailboxTests(unittest.TestCase):
             *arguments,
             ok=ok,
         )
+
+    def test_reusing_mailbox_does_not_repeat_follow_command_or_change_history(self):
+        before = self.mailbox.read_bytes()
+        result = self.run_cli(
+            "init", "--task-id", "test-task", "--goal", "Shared task",
+            "--cwd", str(self.root),
+        )
+        self.assertNotIn("follow_command", result)
+        self.assertEqual(self.mailbox.read_bytes(), before)
+        self.assertNotIn("follow_command", self.run_cli("status")["task"])
+
+    def test_follow_command_streams_events_from_path_with_shell_characters(self):
+        self.mailbox = self.root / "логи ' $(touch forbidden) `command`.jsonl"
+        result = self.run_cli(
+            "init", "--task-id", "stream-task", "--goal", "Watch events",
+            "--cwd", str(self.root),
+        )
+        command = shlex.split(result["follow_command"])
+        self.assertEqual(command[-1], str(self.mailbox.resolve()))
+        with subprocess.Popen(
+            ["/bin/sh", "-c", "exec " + result["follow_command"]],
+            cwd=self.root,
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as process:
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    self.assertTrue(selector.select(timeout=5), "initial event missing")
+                    self.assertEqual(json.loads(process.stdout.readline())["event"], "task")
+                    self.run_cli("join", "--agent", "observer", "--harness", "test")
+                    self.assertTrue(selector.select(timeout=5), "new event missing")
+                    event = json.loads(process.stdout.readline())
+                    self.assertEqual((event["event"], event["agent"]), ("join", "observer"))
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+        self.assertFalse((self.root / "forbidden").exists())
 
     def test_reuses_native_session_and_rejects_silent_rebinding(self):
         joined = self.run_cli(
